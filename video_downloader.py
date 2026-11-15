@@ -249,6 +249,9 @@ def download_douyin(url: str, out_dir: str) -> str:
                            "Chrome/120.0.0.0 Safari/537.36",
             "--referer", "https://www.douyin.com/",
             "-o", tmpl,
+            # 顺手落官方字幕轨（与视频同 stem），caption_probe.parse_local 直接读；
+            # yt-dlp 内部已有 detail，不额外请求页面
+            "--write-subs", "--write-auto-subs", "--sub-langs", "zh.*,zh-*,en.*",
         ] + base_extra + [url]
 
     last_err = None
@@ -436,6 +439,8 @@ def download_youtube(url: str, out_dir: str) -> str:
         # 长视频（讲座/播客类）下载耗时较长，放宽超时
         "--socket-timeout", "30",
         "-o", tmpl,
+        # YouTube/B站等：有字幕轨就顺手落盘，供软字幕优先链路直接取用
+        "--write-subs", "--write-auto-subs", "--sub-langs", "zh.*,zh-*,en.*",
     ] + extra + [url]
     _run_ytdlp(cmd)
     picked = _pick(out_dir, None)

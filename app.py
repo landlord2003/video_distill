@@ -800,21 +800,32 @@ def detect_source_name(url):
 
 
 def do_video_pipeline(source_url, video_path, write_vault, bilingual=False, first_frame_only=False,
-                      source="", skill_distill=False):
-    """处理单个已下载/已上传的视频：转写->总结->Markdown->落库。"""
+                      source="", skill_distill=False, caption_segments=None):
+    """处理单个已下载/已上传的视频：软字幕/转写->总结->Markdown->落库。"""
     rec = {"source_url": source_url, "video_path": video_path, "source": source or ""}
+    # 软字幕优先（用户拍板 2026-11-15）：链接抓取与本地上传统一在入口判断，
+    # 有则直接取用、跳过 whisper；无 / 探测受限 / 任何异常都回落原转写路径。
+    # 探测不阻断入库；抖音限流时模块内部熔断冷却，不逐条重试。
+    if caption_segments:
+        cap_segs, cap_note = caption_segments, f"✅ 外部字幕 {len(caption_segments)} 句"
+    else:
+        import caption_probe as cp
+        cap_segs, cap_note = cp.probe(source_url, video_path)
+    rec["caption_note"] = cap_note
     try:
         r = vp.process_video(video_path, url=source_url,
                              source=source or "视频号/抖音",
                              write_vault=write_vault,
                              bilingual=bilingual, first_frame_only=first_frame_only,
-                             skill_distill=skill_distill)
+                                             skill_distill=skill_distill,
+                                             caption_segments=cap_segs)
         rec.update({
             "ok": r.get("ok", False),
             "title": r.get("title", os.path.basename(video_path)),
             "markdown": r.get("markdown", ""),
             "vault_path": r.get("vault_path", ""),
             "transcript_len": r.get("transcript_len", 0),
+            "caption_source": r.get("caption_source", ""),
             "frames": r.get("frames", 0),
             "tags": r.get("tags", []),
             "lang": r.get("lang", ""),
@@ -894,8 +905,16 @@ def _append_douyin_ai_section(rec, url):
         last_err = None
         for i in range(2):
             try:
-                detail = da.fetch_direct_url(url, verbose=True,
-                                             return_full=True, wait_secs=30)
+                # 字幕探测可能已取到同一份 detail，复用它避免二次页面请求
+                detail = None
+                try:
+                    import caption_probe as cp
+                    detail = cp.take_detail(cp._extract_vid(url))
+                except Exception:
+                    pass
+                if not detail:
+                    detail = da.fetch_direct_url(url, verbose=True,
+                                                 return_full=True, wait_secs=30)
                 sec = da.format_ai_section(da.extract_ai_chapters(detail))
                 last_err = None
                 break
@@ -991,6 +1010,7 @@ def do_video_batch(urls, write_vault, bilingual=False, first_frame_only=False, s
                     rec = {"source_url": url, "ok": False,
                            "error": err or "下载失败", "markdown": ""}
                 else:
+                    # 软字幕探测已下沉到 do_video_pipeline 入口，链接/本地上传都覆盖
                     vp.set_progress("准备转写", f"文件 {os.path.basename(path)}", url)
                     rec = do_video_pipeline(url, path, write_vault,
                                             bilingual=bilingual,

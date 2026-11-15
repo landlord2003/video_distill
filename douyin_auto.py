@@ -393,6 +393,12 @@ def fetch_direct_url(arg, cookie_file=None, verbose=True, wait_secs=60,
             "请冷却几分钟再试；②作品已删除/仅自己可见；③cookie 过期需重新导出）")
 
     aw = detail["data"]
+    # 供软字幕探测复用：下载兜底本来就拿到了 detail，避免再发一次页面请求
+    try:
+        import caption_probe as cp
+        cp.cache_detail(vid, aw)
+    except Exception:
+        pass
     if return_full:
         return aw
     title = (aw.get("desc") or "").strip() or vid

@@ -1112,6 +1112,9 @@ def build_markdown(meta, transcript, frame_descs, summary, frames, bilingual_blo
     lines.append(f"> 整理时间：{now}  ")
     if (summary.get("_distill_chunks") or 1) > 1:
         lines.append(f"> 🧠 分段蒸馏：全文较长，自动分 **{summary['_distill_chunks']}** 段蒸馏后合并（要点已覆盖全片）")
+    if meta.get("caption_source"):
+        # 章节标题「## 语音转写全文」保持不变：skill_distill 与记录升级按该标题定位正文
+        lines.append(f"> 📝 文本来源：{meta['caption_source']}（直接取用字幕轨，未做语音转写）  ")
     tags = summary.get("标签") or []
     if tags:
         lines.append("")
@@ -1198,12 +1201,15 @@ def build_markdown(meta, transcript, frame_descs, summary, frames, bilingual_blo
 
 
 def process_video(video_path, url="", source="", write_vault=True, model_size=TRANSCRIBE_MODEL,
-                  bilingual=False, first_frame_only=False, skill_distill=False):
+                  bilingual=False, first_frame_only=False, skill_distill=False,
+                  caption_segments=None):
     """主流程：单视频 -> Markdown + 落库。返回结果 dict。
 
     bilingual: 双语字幕模式——转写语言自动检测，非中文音频产出「原文/中文对照」表
                （中文翻译走本地 qwen3:14b）；中文音频自动退回普通模式并标注。
     first_frame_only: 已废弃（关键帧抓取已取消），保留参数仅为兼容旧调用方。
+    caption_segments: 外部探测到的软字幕 [(start,end,text)]；非空时直接取用、跳过 whisper，
+                      为空（默认）则完整走原语音转写路径。
     skill_distill: 仓颉技能包蒸馏分支（嫁接 cangjie-skill）——总结完成后对转写做
                    方法论判定，命中则额外产出 <slug>_技能包.md（RIA 能力卡），
                    并同步 LifeQA/knowledge/skillpacks/ 供 RAG 问答。
@@ -1219,7 +1225,15 @@ def process_video(video_path, url="", source="", write_vault=True, model_size=TR
     bilingual_blocks = None
     transcript, terr = "", None
     segs = None
-    if bilingual:
+    if caption_segments:
+        # 软字幕优先（用户拍板 2026-11-15）：平台/创作者字幕轨自带精确时间戳，
+        # 专名与数字零误听，章节时间锚更准；直接替代 whisper，不再解码音频。
+        segs = [(float(s), float(e), str(t)) for (s, e, t) in caption_segments
+                if (t or "").strip()]
+        transcript = correct_transcript("\n".join(t for (_, _, t) in segs))
+        meta["caption_source"] = "官方软字幕"
+        terr = None
+    elif bilingual:
         # 双语模式：带时间轴分段转写（语言自动检测）
         segs, lang, terr = transcribe_segments(video_path, model_size)
         if segs and lang == "zh":
@@ -1280,6 +1294,7 @@ def process_video(video_path, url="", source="", write_vault=True, model_size=TR
         "video_path": video_path,
         "transcript_len": len(transcript),
         "transcript_error": terr,
+        "caption_source": meta.get("caption_source", ""),
         "frames": len(frames),
         "tags": summary.get("标签", []),
         "lang": meta.get("lang", ""),
