@@ -2644,14 +2644,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "请求体解析失败"})
                 return
             inbox_real = os.path.realpath(vp.INBOX)
-            safe = []
-            for fn in (data.get("files") or []):
-                fn = os.path.basename(str(fn))          # 只收文件名，防路径穿越
+            requested = data.get("files") or []
+            safe, rejected = [], []
+            for fn in requested:
+                raw = str(fn)
+                fn = os.path.basename(raw)          # 只收文件名，防路径穿越
                 fp = os.path.join(vp.INBOX, fn)
                 if os.path.isfile(fp) and os.path.realpath(fp).startswith(inbox_real + os.sep):
                     safe.append(fp)
+                else:
+                    rejected.append(raw)
+            print(f"[inbox/delete] 收到 {len(requested)} 项，有效 {len(safe)}，无效 {len(rejected)}"
+                  + (f"；无效样本: {rejected[:3]}" if rejected else ""), flush=True)
             if not safe:
-                self._send(400, {"error": "没有有效的待删文件"})
+                sample = rejected[0][:80] if rejected else "(空数组)"
+                self._send(400, {"error": f"没有有效的待删文件（收到 {len(requested)} 项，"
+                                         f"均不在 videos_inbox 中，首项：{sample}）"})
                 return
             freed = sum(os.path.getsize(f) for f in safe)
             try:
@@ -2660,12 +2668,17 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send(500, {"error": f"回收站调用失败: {type(e).__name__}: {e}"})
                 return
-            if rc != 0:
-                self._send(500, {"error": f"回收站返回码 {rc}" + ("（用户中止）" if aborted else "")})
-                return
+            # SHFileOperationW 即使全部成功也可能返回 2（尤其 FOF_NOERRORUI），
+            # 以「文件是否仍在原地」为准，别把成功误报成失败。
             left = [f for f in safe if os.path.exists(f)]
+            if left and rc != 0:
+                self._send(500, {"error": f"回收站返回码 {rc}"
+                                 + ("（用户中止）" if aborted else "")
+                                 + f"，{len(left)} 个文件仍在原地"})
+                return
             self._send(200, {"ok": True, "deleted": len(safe) - len(left),
-                             "failed": len(left), "freed": freed})
+                             "failed": len(left), "freed": freed,
+                             "rc": rc, "note": "回收站返回码非 0 但文件已移除，按成功处理" if rc and not left else ""})
             return
         _rename_p, _, _rename_q = self.path.partition("?")
         _mg_dim = ("author" if "dim=author" in _rename_q

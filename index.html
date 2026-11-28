@@ -2389,7 +2389,13 @@ async function inboxRun(){
           headers:{'Content-Type':'application/json'},
           body:JSON.stringify({files})});
         const d = await r.json();
-        if(!r.ok){ alert(d.error || ('HTTP '+r.status)); return; }
+        if(!r.ok){
+          // 勾选的文件可能已被上一次操作删掉/被采集覆盖：自动重扫，别让用户对着陈旧列表重试
+          const stale = (d.error||'').indexOf('没有有效的待删文件') >= 0;
+          alert((d.error || ('HTTP '+r.status)) + (stale?'\n\n已自动重新扫描列表，请按最新列表重新勾选。':''));
+          if(stale){ _inboxSel.clear(); loadInbox(); }
+          return;
+        }
         _inboxSel.clear();
         $('#inbox-status').textContent = `已删除 ${d.deleted} 项，释放 ${_fmtSize(d.freed||0)}` + (d.failed?`（${d.failed} 项失败）`:'');
         loadInbox();
