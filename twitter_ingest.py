@@ -164,8 +164,11 @@ def _norm_article(a):
 
 def _norm_fxtwitter(d):
     t = d.get("tweet") or d or {}
-    text = (t.get("text") or "").strip()
-    if not text:
+    # fxtwitter 新版把正文挪到 raw_text.text，tweet.text 可能为空；
+    # 长文 Article 推文的 text 更是只有一个 t.co 指针，全文在 article.content.blocks。
+    text = (t.get("text") or "").strip() \
+        or ((t.get("raw_text") or {}).get("text") or "").strip()
+    if not text and not (t.get("article") or {}).get("content", {}).get("blocks"):
         return None
     author = t.get("author") or {}
     media = (t.get("media") or {})
@@ -254,7 +257,7 @@ def fetch_tweet(tid: str) -> dict:
          f"https://cdn.syndication.twimg.com/tweet-result?id={tid}&token=a&lang=zh-cn",
          _norm_synd),
     ]
-    errs = []
+    errs, candidates = [], []
     for name, url, norm in tries:
         try:
             d = _get_json(url, timeout=25)
@@ -263,10 +266,18 @@ def fetch_tweet(tid: str) -> dict:
                 tw.setdefault("id", tid)
                 if not tw.get("tweet_url"):
                     tw["tweet_url"] = f"https://x.com/i/status/{tid}"
-                return tw
-            errs.append(f"{name}: 响应无正文")
+                candidates.append((name, tw))
+                # 长文 Article 有 blocks 才算全文到手，立即返回；
+                # 否则继续看后面的通道有没有更完整的（fxtwitter 可能已带 article）。
+                if (tw.get("article") or {}).get("blocks"):
+                    return tw
+            else:
+                errs.append(f"{name}: 响应无正文")
         except Exception as e:
             errs.append(f"{name}: {type(e).__name__} {str(e)[:80]}")
+    if candidates:
+        # 都没 article：挑正文最长的（syndication 常给全 text，fxtwitter 可能只给短链）
+        return max(candidates, key=lambda kv: len(kv[1].get("text") or ""))[1]
     raise RuntimeError("推文抓取失败（三通道均不可用）：" + "；".join(errs)
                        + "。请检查代理（VIDEO_PROXY/proxy.txt）后重试")
 
