@@ -547,7 +547,27 @@ def download_twitter(url: str, out_dir: str) -> str:
         pass
     ck = os.path.join(BASE, "twitter_cookie.txt")
     if os.path.isfile(ck):
-        extra += ["--cookies", ck]
+        try:
+            _ck_txt = open(ck, "r", encoding="utf-8", errors="replace").read().strip()
+        except OSError:
+            _ck_txt = ""
+        if _ck_txt.startswith("# Netscape HTTP Cookie File"):
+            extra += ["--cookies", ck]
+        elif "=" in _ck_txt:
+            # 浏览器 DevTools 复制的 header 写法（auth_token=…; ct0=…）不是 Netscape 格式，
+            # yt-dlp 会直接报 "does not look like a Netscape format cookies file" 退出。
+            # 转成等价的 Netscape 临时文件（_* 已在 gitignore）。
+            _tmp_ck = os.path.join(BASE, "_twitter_cookie_netscape.txt")
+            _lines = ["# Netscape HTTP Cookie File\n"]
+            for _part in _ck_txt.replace("\n", " ").split(";"):
+                if "=" in _part:
+                    _k, _v = _part.strip().split("=", 1)
+                    if _k.strip() and _v.strip():
+                        _lines.append(".twitter.com\tTRUE\t/\tTRUE\t0\t%s\t%s\n"
+                                      % (_k.strip(), _v.strip()))
+            with open(_tmp_ck, "w", encoding="utf-8") as _f:
+                _f.writelines(_lines)
+            extra += ["--cookies", _tmp_ck]
     try:
         subprocess.run(["deno", "--version"], capture_output=True, timeout=10)
     except Exception:
