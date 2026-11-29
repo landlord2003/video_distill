@@ -1739,7 +1739,12 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) != 2 or not _seg_ok(parts[0]) or not _seg_ok(parts[1]):
                 self._send(404, {"error": "not found"})
                 return
+            # 图片实际落在 <vault 根>/images/<platform>/，而 ART_VAULT 指向 <vault 根>/08-文章笔记。
+            # 两种根都试：兼容 ARTICLE_VAULT_DIR 被自定义指向 vault 根的情况。
             fpath = os.path.join(ART_VAULT, "images", parts[0], parts[1])
+            if not os.path.isfile(fpath):
+                fpath = os.path.join(os.path.dirname(ART_VAULT), "images",
+                                     parts[0], parts[1])
             if os.path.isfile(fpath):
                 ext = parts[1].rsplit(".", 1)[-1].lower()
                 ctype = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
