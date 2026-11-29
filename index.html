@@ -345,7 +345,7 @@
           <div id="vcats" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
           <div id="vsrcs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
           <div id="vauthors" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
-          <div id="vseries" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
+          <div id="vseries" style="display:none;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
           <input type="text" id="vhq" placeholder="🔍 模糊搜索全部记录（标题 / 来源 / 链接 / 分类 / 作者 / 作品系列，多关键词空格分隔）…" style="margin-bottom:12px;width:100%" oninput="renderRecords()">
           <div id="rec-batchbar"></div>
           <div id="rec-detail"></div>
@@ -1833,13 +1833,21 @@ function autCountsAll(){ return _mergePool(_countDim(_managedRows(), 'author'), 
 let _vSerFilter = '';
 function renderSerChips(){
   const el = $('#vseries'); if(!el) return;
-  if(!(_recType==='' || _recType==='video' || _recType==='article' || _recType==='voa' || _recType==='dymusic')){ el.style.display='none'; return; }
+  // 系列行默认不显示：只有选中具体作者、且该作者有作品系列时才出现
+  const aut = String(_vAutFilter||'').trim();
+  const {keys} = serCountsAll();
+  const mine = (aut && aut!=='__noaut__') ? keys.filter(k=>serSplit(k).a===aut) : [];
+  const allowed = _recType==='' || _recType==='video' || _recType==='article' || _recType==='voa' || _recType==='dymusic';
+  if(!mine.length || !allowed){
+    // 行隐藏时清掉系列筛选，避免"筛选仍生效但界面看不到"
+    _vSerFilter = '';
+    el.style.display='none'; el.innerHTML=''; return;
+  }
   el.style.display='flex';
   const r = _countDim(_chipRows(), 'series');
-  const {keys} = serCountsAll();
   const chips = [['', '全部系列']];
   if(r.none) chips.push(['__noser__', '无系列 '+r.none]);
-  keys.forEach(k=>chips.push([k, '📚 '+esc(serLabel(k))+' '+(r.counts[k]||0)]));
+  mine.forEach(k=>chips.push([k, '📚 '+esc(serLabel(k))+' '+(r.counts[k]||0)]));
   el.innerHTML = chips.map(([k,label])=>
     `<span class="chip ${_vSerFilter===k?'on':''}" style="cursor:pointer" onclick="_setSer('${escAttr(k)}')">${label}</span>`
   ).join('')
@@ -1860,7 +1868,7 @@ function renderAuthorChips(){
   ).join('')
   + `<span class="chip mgchip" onclick="manageCats('author')">⚙ 管理作者 / 作品系列</span>`;
 }
-function _setAut(k){ _vAutFilter = k; renderAuthorChips(); renderRecords(); }
+function _setAut(k){ _vAutFilter = k; renderAuthorChips(); renderSerChips(); renderRecords(); }
 // 编辑记录：改名（同步重命名库内笔记文件）+ 归类（分类/来源：视频+文章共用一套池）
 function _mgLinks(){
   return `<div style="display:flex;gap:8px;margin-top:6px">
