@@ -335,8 +335,9 @@ def _title_of(text: str) -> str:
     return (line or "推文")[:40]
 
 
-def _localize_images(images, title: str, img_dir):
-    """下载图片到 img_dir，返回 [(kind, value)]；失败回落外链。"""
+def _localize_images(images, title: str, img_dir, prefix=""):
+    """下载图片到 img_dir，返回 [(kind, value)]；失败回落外链。
+    prefix 用于区分不同推文，避免多篇都写 tw-01.jpg 互相覆盖。"""
     refs = []
     if not images:
         return refs
@@ -359,7 +360,8 @@ def _localize_images(images, title: str, img_dir):
             m = re.search(r"\.(jpe?g|png|webp|gif)(?:[?!]|$)", u, re.I)
             if m:
                 ext = "." + m.group(1).lower()
-            dest = os.path.join(folder, f"tw-{i:02d}{ext}")
+            _pf = re.sub(r"[^A-Za-z0-9_-]", "", str(prefix or ""))[:24]
+            dest = os.path.join(folder, f"tw-{_pf}-{i:02d}{ext}" if _pf else f"tw-{i:02d}{ext}")
             try:
                 req = urllib.request.Request(u, headers={
                     "User-Agent": UA,
@@ -449,7 +451,8 @@ def tweet_to_md(tw: dict, img_dir=None) -> str:
         # 而 _localize_images 又显式禁用了代理，导致 pbs.twimg.com 全部超时回落外链。
         _urls = [cover] + [b.get("img") for b in blocks if b.get("img")]
         _urls = list(dict.fromkeys([u for u in _urls if u]))
-        _locs = _localize_images(_urls, title, img_dir)
+        _locs = _localize_images(_urls, title, img_dir,
+                                 prefix=art.get("id") or tw.get("id") or "")
         img_map = {u: v for u, (_k, v) in zip(_urls, _locs)}
         if cover:
             lines += [f"![封面]({img_map.get(cover, cover)})", ""]
@@ -461,7 +464,8 @@ def tweet_to_md(tw: dict, img_dir=None) -> str:
         lines += [f"原文：{tw.get('tweet_url') or ''}", ""]
         return "\n".join(lines)
     title = _sanitize(_title_of(tw.get("text") or ""))
-    imgs = _localize_images(tw.get("images") or [], title, img_dir)
+    imgs = _localize_images(tw.get("images") or [], title, img_dir,
+                            prefix=tw.get("id") or "")
     lines = [
         "---",
         f"source: Twitter",
