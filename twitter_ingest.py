@@ -145,6 +145,16 @@ def _norm_article(a):
     if isinstance(emap, list):
         emap = {str(e.get("key")): (e.get("value") or {})
                 for e in emap if isinstance(e, dict)}
+    # MEDIA entity 只给数字 mediaId；真实图片短链在 article.media_entities[*].media_info.original_img_url。
+    # 直接拼 pbs.twimg.com/media/<数字ID> 会 404，必须走这张映射表。
+    media_url = {}
+    for me in (a.get("media_entities") or []):
+        if not isinstance(me, dict):
+            continue
+        _mid = str(me.get("media_id") or "")
+        _u = ((me.get("media_info") or {}).get("original_img_url") or "")
+        if _mid and _u:
+            media_url[_mid] = _u
     blocks = []
     for b in content.get("blocks") or []:
         typ = b.get("type") or "unstyled"
@@ -161,7 +171,8 @@ def _norm_article(a):
                 for mi in imgs:
                     mid = (mi.get("mediaId") or mi.get("id") or "") if isinstance(mi, dict) else ""
                     if mid:
-                        img = f"https://pbs.twimg.com/media/{mid}?format=jpg&name=large"
+                        img = media_url.get(str(mid)) or (
+                            f"https://pbs.twimg.com/media/{mid}?format=jpg&name=large")
                         break
                 img = (img or ed.get("url") or ed.get("src") or ed.get("image") or "")
             elif etyp == "MARKDOWN":
@@ -336,7 +347,10 @@ def _localize_images(images, title: str, img_dir):
             folder = img_dir
         except OSError:
             folder = None
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # pbs.twimg.com 国内直连超时，必须走项目代理链（proxy.txt > 环境变量 > 直连）。
+    _p = (_proxy_candidates() or [""])[0]
+    _ph = {"http": _p, "https": _p} if _p else {}
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler(_ph))
     for i, u in enumerate([x for x in images if x], 1):
         ok_local = False
         dest = ""
@@ -377,8 +391,8 @@ _ART_HEAD = {"header-one": "# ", "header-two": "## ", "header-three": "### ",
              "header-four": "#### ", "header-five": "##### ", "header-six": "###### "}
 
 
-def _render_article_md(art):
-    """X Article 的 draft-js blocks -> Markdown 正文。"""
+def _render_article_md(art, img_map=None):
+    """X Article 的 draft-js blocks -> Markdown 正文。img_map: 原图 URL -> 本地路径。"""
     out = []
     for b in art.get("blocks") or []:
         typ, text, img = b.get("type") or "unstyled", b.get("text") or "", b.get("img") or ""
@@ -388,7 +402,7 @@ def _render_article_md(art):
                 # MARKDOWN entity：本身就是带 ``` 围栏的提示词代码块，原样保留
                 out += [inner, ""]
             elif img:
-                out += [f"![图]({img})", ""]
+                out += [f"![图]({(img_map or {}).get(img, img)})", ""]
             continue
         if typ.startswith("header-"):
             out += [_ART_HEAD.get(typ, "## ") + text, ""]
@@ -431,10 +445,15 @@ def tweet_to_md(tw: dict, img_dir=None) -> str:
         ]
         lines = [l for l in lines if l is not None]
         cover = art.get("cover") or ""
+        # 封面 + 正文内嵌图统一本地化：此前正文图只渲染外链、从未下载，
+        # 而 _localize_images 又显式禁用了代理，导致 pbs.twimg.com 全部超时回落外链。
+        _urls = [cover] + [b.get("img") for b in blocks if b.get("img")]
+        _urls = list(dict.fromkeys([u for u in _urls if u]))
+        _locs = _localize_images(_urls, title, img_dir)
+        img_map = {u: v for u, (_k, v) in zip(_urls, _locs)}
         if cover:
-            for _kind, v in _localize_images([cover], title, img_dir):
-                lines += [f"![封面]({v})", ""]
-        body = _render_article_md(art)
+            lines += [f"![封面]({img_map.get(cover, cover)})", ""]
+        body = _render_article_md(art, img_map)
         if body:
             lines += [body, ""]
         else:
