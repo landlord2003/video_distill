@@ -140,18 +140,34 @@ def _norm_article(a):
         return None
     content = a.get("content") or {}
     emap = content.get("entityMap") or {}
+    # fxtwitter 新版 entityMap 是 [{key,value:{type,data}},…] 列表；老版是 {key: {...}} 字典。
+    # atomic 块里不只有图片：MARKDOWN（提示词代码块）/ MEDIA / LINK / TWEET 都可能出现。
+    if isinstance(emap, list):
+        emap = {str(e.get("key")): (e.get("value") or {})
+                for e in emap if isinstance(e, dict)}
     blocks = []
     for b in content.get("blocks") or []:
         typ = b.get("type") or "unstyled"
-        img = ""
+        img, inner = "", ""
         if typ == "atomic":
-            # draft-js：atomic 块经 entityRanges[0].key -> entityMap[key] 找图片
-            er = (b.get("entityRanges") or [{}])[0]
+            ers = b.get("entityRanges") or []
+            er = ers[0] if ers and isinstance(ers[0], dict) else {}
             ent = emap.get(str(er.get("key", ""))) or emap.get(er.get("key")) or {}
             ed = ent.get("data") or {}
-            if (ent.get("type") or "").upper() in ("IMAGE", "MEDIA", "PHOTO"):
-                img = ed.get("url") or ed.get("src") or ed.get("image") or ""
-        blocks.append({"type": typ, "text": (b.get("text") or "").strip(), "img": img})
+            etyp = (ent.get("type") or "").upper()
+            if etyp in ("IMAGE", "MEDIA", "PHOTO"):
+                imgs = ed.get("mediaItems") or []
+                # 新版 MEDIA 不直接给 url，只给 media_id -> 用 pbs.twimg.com 拼
+                for mi in imgs:
+                    mid = (mi.get("mediaId") or mi.get("id") or "") if isinstance(mi, dict) else ""
+                    if mid:
+                        img = f"https://pbs.twimg.com/media/{mid}?format=jpg&name=large"
+                        break
+                img = (img or ed.get("url") or ed.get("src") or ed.get("image") or "")
+            elif etyp == "MARKDOWN":
+                inner = (ed.get("markdown") or "").strip()
+        blocks.append({"type": typ, "text": (b.get("text") or "").strip(),
+                       "img": img, "inner": inner})
     return {
         "id": str(a.get("id") or ""),
         "title": (a.get("title") or "").strip(),
@@ -366,8 +382,12 @@ def _render_article_md(art):
     out = []
     for b in art.get("blocks") or []:
         typ, text, img = b.get("type") or "unstyled", b.get("text") or "", b.get("img") or ""
+        inner = b.get("inner") or ""
         if typ == "atomic":
-            if img:
+            if inner:
+                # MARKDOWN entity：本身就是带 ``` 围栏的提示词代码块，原样保留
+                out += [inner, ""]
+            elif img:
                 out += [f"![图]({img})", ""]
             continue
         if typ.startswith("header-"):
