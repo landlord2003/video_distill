@@ -478,7 +478,12 @@ const SOURCES = {
     files:true},
   wechat: {icon:'💚', name:'微信（公众号 / 视频号）', kind:'wechat', kindName:'微信 · 自动分流', srcName:'微信',
     hint:'<b>一个入口，自动分流</b>：粘 <b>mp.weixin.qq.com/s/…</b> 走文章管线（正文转 Markdown + 图片本地化，免 cookie）；粘 <b>weixin.qq.com/sph/…</b> 走视频管线（解析 → 下载 mp4 → 转写 → 蒸馏入库）。两类链接可<b>混贴</b>，逐条自动判断。<br>⚠ 视频号需本机运行 ltaoo <code>wx_channels_download</code> 服务（默认 <code>127.0.0.1:2022</code>）并保持微信视频号页面打开；公众号仅限公开可读的文章，仅限微信内打开的抓不到。',
-    ph:'粘贴微信链接，每行一个（图文/视频号可混贴）\n例：https://mp.weixin.qq.com/s/xxxxx\n例：https://weixin.qq.com/sph/Ali0QjN99U'},
+    ph:'粘贴微信链接，每行一个（图文/视频号可混贴）\n例：https://mp.weixin.qq.com/s/xxxxx\n例：https://weixin.qq.com/sph/Ali0QjN99U',
+    account:{label:'公众号（名称 / 主页链接 / 任意文章链接）',
+             ph:'公众号名称，或主页链接、任意一篇文章链接\n例：豆包\nhttps://mp.weixin.qq.com/mp/profile_ext?action=home&__biz=…\nhttps://mp.weixin.qq.com/s?__biz=…',
+             api:'/api/wechat/mp/list', idKey:'articles', nickKey:'account',
+             modeLabel:'📚 公众号历史文章',
+             slow:'按号翻页拉历史文章清单，约 5~30 秒（号越老越久）'}},
   xhs: {icon:'📕', name:'小红书', kind:'article', kindName:'文章管线', srcName:'小红书',
     hint:'⚠ <b>建议先设环境变量 XHS_COOKIE</b>（浏览器登录小红书后复制），否则常被风控拦截。图片自动下载本地化到知识库；视频笔记仅保留视频链接。',
     ph:'粘贴小红书笔记链接\n例：https://www.xiaohongshu.com/explore/…\n或分享短链 https://xhslink.com/…'},
@@ -525,7 +530,7 @@ function renderSrc(){
   $('#srcHint').innerHTML = s.hint;
   // ② 添加内容：按来源开放模式
   const modes = [['links','🔗 链接清单']];
-  if(s.account) modes.push(['account','👤 账号采集']);
+  if(s.account) modes.push(['account', s.account.modeLabel || '👤 账号采集']);
   if(s.files) modes.push(['files','📁 本地文件']);
   if(!modes.some(m=>m[0]===MODE)) MODE = 'links';
   $('#modeSeg').innerHTML = modes.map(([k,l])=>
@@ -612,9 +617,11 @@ async function collectAcc(){
       return;
     }
     const raw = d[s.account.idKey] || [];
-    _accItems = raw.map(v => (SRC==='douyin'||SRC==='dymusic')
-      ? {url:v.url, title:v.title||v.id, sub:v.id}
-      : {url:v.url, title:v.text||('推文 '+v.id), sub:(v.date||'')+(v.date?' · ':'')+v.id});
+    _accItems = raw.map(v => {
+      if(SRC==='douyin'||SRC==='dymusic') return {url:v.url, title:v.title||v.id, sub:v.id};
+      if(SRC==='wechat') return {url:v.url, title:v.title||v.url, sub:v.date||''};
+      return {url:v.url, title:v.text||('推文 '+v.id), sub:(v.date||'')+(v.date?' · ':'')+v.id};
+    });
     renderAccList(d[s.account.nickKey] || '');
     $('#accstatus').textContent = `✓ 采集到 ${_accItems.length} 条，勾选后点「填入下方清单」`;
   }catch(e){

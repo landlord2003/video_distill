@@ -136,6 +136,13 @@ except Exception as _twe:
 
 _profile_lock = threading.Lock()   # 主页采集互斥：playwright 实例只跑一个
 
+# ---------- 公众号批量采集（ltaoo mp/ 接口：按号拉历史文章清单） ----------
+try:
+    import wechat_mp as wmp
+except Exception as _wmpe:
+    wmp = None
+    print("[warn] wechat_mp 加载失败:", _wmpe, file=sys.stderr)
+
 # ---------- 技能包蒸馏（独立功能卡：对已存档笔记选择性蒸馏） ----------
 _distill_state = {"running": False, "total": 0, "done": 0, "current": "", "results": []}
 _distill_lock = threading.Lock()   # 蒸馏互斥：Ollama 串行，防打爆
@@ -3225,6 +3232,23 @@ class Handler(BaseHTTPRequestHandler):
                     out = dcm.fetch_comments(url, verbose=False,
                                              max_count=max_count)
                 self._send(200, out)
+            except Exception as e:
+                self._send(500, {"error": str(e)[:500]})
+            return
+        if self.path == "/api/wechat/mp/list":
+            try:
+                if wmp is None:
+                    self._send(500, {"error": "wechat_mp 模块未加载（看服务日志）"})
+                    return
+                length = int(self.headers.get("Content-Length", 0))
+                data = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                account = (data.get("url") or data.get("account") or "").strip()
+                spec = data.get("count_spec", data.get("max_count", "0"))
+                spec = str(spec) if spec not in (None, "") else "0"
+                if not account:
+                    self._send(400, {"error": "account required（公众号名称 / 主页链接 / 文章链接 / biz）"})
+                    return
+                self._send(200, wmp.collect(account, spec))
             except Exception as e:
                 self._send(500, {"error": str(e)[:500]})
             return
