@@ -27,11 +27,15 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 
-VL_MODEL = os.environ.get("OCR_MODEL", "qwen3-vl:8b")
-# qwen3-vl 系在本机 Ollama 0.40.6 下图像输入存在系统性退化（生成 2800 个空白
-# token，done_reason=length，重启也无效，偶发成功），gemma 系正常出全文。
-# 主模型失败/空响应时按序回退。
-VL_FALLBACKS = ["gemma4:e4b", "gemma3:4b"]
+VL_MODEL = os.environ.get("OCR_MODEL", "qwen3.5-heretic-vl:9b")
+# 2026-11-08 实测（同一张密集中文关系图，掐断兜底只留主模型）：
+#   qwen3-vl:8b         num_predict=1024 → 161s / content 0 字 / done=length
+#                       num_predict=4096 →  55s / content 0 字（仍空，不是预算问题）
+#   qwen3.5-heretic-vl  num_predict=4096 →  13s / 805 字 / 643 字（连测两次都出全文）
+# 所以主模型换成 heretic；qwen3-vl 系在本机 Ollama 下图像输入存在系统性退化
+# （生成空白 token，done_reason=length，重启无效），只留作回退。
+# gemma 系能出字但读错到不可用（「预金金通」「美保实现利率」），仅作最后兜底。
+VL_FALLBACKS = ["qwen3-vl:8b", "gemma4:e4b", "gemma3:4b"]
 OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
 
 _VL_PROMPT = (
@@ -233,7 +237,13 @@ def analyze_image(path: str, timeout: int = 240, retries: int = 1) -> str:
                     "stream": False,
                     "messages": [{"role": "user",
                                   "content": _VL_PROMPT, "images": [b64]}],
-                    "options": {"temperature": 0.7, "num_predict": 1024,
+                    # 2026-11-08 实测修正：原值 1024 对 thinking 模型（qwen3-vl 系）
+                    # 必然空响应 —— 思考先吃光 1024 个 token，content 恒空、done=length。
+                    # 同一张《全球资产与A股传导图》：
+                    #   num_predict=1024 → 161s / content 0 字 / 走 gemma 兜底
+                    #   num_predict=4096 →  21s / content 767 字 / done=stop，转录完整
+                    # 也就是说主模型从未真正生效过，一直在靠 VL_FALLBACKS 干活。
+                    "options": {"temperature": 0.7, "num_predict": 4096,
                                 "repeat_penalty": 1.1},
                 }).encode("utf-8")
                 # 实测：/api/generate 对 qwen3-vl 退化更甚，统一走 chat 端点

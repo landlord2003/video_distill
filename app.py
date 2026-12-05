@@ -1471,7 +1471,7 @@ def do_article_ingest(url, write_vault=True, platform="", analyze=False,
     _vault_root = (ART_VAULT if os.path.isdir(os.path.join(ART_VAULT, ".obsidian"))
                    else os.path.dirname(ART_VAULT))
     img_dir = None
-    if write_vault and plat in ("xhs", "twitter", "wechat", "voa", "zhihu"):
+    if write_vault and plat in ("xhs", "twitter", "wechat", "voa", "zhihu", "substack"):
         img_dir = os.path.join(_vault_root, "images", plat)
     vp.set_progress("抓取中", f"{plat or '网页'} 页面渲染与正文提取…", url)
     out = ai.ingest(url, img_dir=img_dir if img_dir else None, meta=meta)
