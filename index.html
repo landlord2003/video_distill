@@ -476,9 +476,9 @@ const SOURCES = {
     hint:'<b>走完整视频流水线</b>：yt-dlp 经代理下载 mp4 → 抽帧 → 转写 → 蒸馏入库（Claw/07-视频号整理）。需代理（项目 proxy.txt 已配置）；需登录可见的视频可放 twitter_cookie.txt。长视频转写较慢，也可先把 mp4 下到本地走 📁 本地文件。',
     ph:'粘贴 X 视频推文链接，每行一个\n例：https://x.com/elonmusk/status/1234\nhttps://x.com/elonmusk/status/1234/video/1',
     files:true},
-  wechat: {icon:'📰', name:'微信公众号', kind:'article', kindName:'文章管线', srcName:'公众号',
-    hint:'支持公开可访问的文章链接；<b>仅限微信内打开的文章抓不到</b>。正文自动转 Markdown 存入 Claw/08-文章笔记。',
-    ph:'粘贴公众号文章链接\n例：https://mp.weixin.qq.com/s/…'},
+  wechat: {icon:'💚', name:'微信（公众号 / 视频号）', kind:'wechat', kindName:'微信 · 自动分流', srcName:'微信',
+    hint:'<b>一个入口，自动分流</b>：粘 <b>mp.weixin.qq.com/s/…</b> 走文章管线（正文转 Markdown + 图片本地化，免 cookie）；粘 <b>weixin.qq.com/sph/…</b> 走视频管线（解析 → 下载 mp4 → 转写 → 蒸馏入库）。两类链接可<b>混贴</b>，逐条自动判断。<br>⚠ 视频号需本机运行 ltaoo <code>wx_channels_download</code> 服务（默认 <code>127.0.0.1:2022</code>）并保持微信视频号页面打开；公众号仅限公开可读的文章，仅限微信内打开的抓不到。',
+    ph:'粘贴微信链接，每行一个（图文/视频号可混贴）\n例：https://mp.weixin.qq.com/s/xxxxx\n例：https://weixin.qq.com/sph/Ali0QjN99U'},
   xhs: {icon:'📕', name:'小红书', kind:'article', kindName:'文章管线', srcName:'小红书',
     hint:'⚠ <b>建议先设环境变量 XHS_COOKIE</b>（浏览器登录小红书后复制），否则常被风控拦截。图片自动下载本地化到知识库；视频笔记仅保留视频链接。',
     ph:'粘贴小红书笔记链接\n例：https://www.xiaohongshu.com/explore/…\n或分享短链 https://xhslink.com/…'},
@@ -561,6 +561,12 @@ function renderSrc(){
     <label class="toggle" title="抓抖音官方「章节要点」AI卡（内容由AI生成）追加进笔记。默认关：需额外请求抖音接口，批量勾选容易触发风控；也可事后在工具箱→记录升级→🤖抖音AI 批量回填"><input type="checkbox" id="oaigrab"> 🤖 AI解析抓取（抖音·易触发风控）</label>
     <label class="toggle" title="只对 douyin.com/article/ 纯文本长文链接生效：入库前调本机 qwen3:14b 生成摘要+要点+标签，注入笔记开头（约需 1~3 分钟/条）。视频链接不受影响，仍自动转写+分段蒸馏"><input type="checkbox" id="oanalyze"> 🧠 要点解析（抖音文章链接生效）</label>
     <div class="mut" style="font-size:12px;margin-top:4px">🧠 第三步解析为<b>标配</b>：转录后自动分段蒸馏（标题/摘要/要点/章节/标签，本机 qwen3:14b），摘要保证大于50字</div>`;
+  else if(s.kind==='wechat') opts = `
+    <label class="toggle"><input type="checkbox" id="ovault" checked> 写入 Obsidian 库（视频→07-视频号整理，图文→08-文章笔记）</label>
+    <label class="toggle" title="视频号视频：英文等外语内容保留原文并逐段对照中文翻译（本地模型翻译）"><input type="checkbox" id="obilingual"> 🔤 双语字幕对照（视频）</label>
+    <label class="toggle" title="视频号视频：判定为方法论/教程内容时，额外产出可执行技能包（能力卡），并同步 LifeQA 知识库"><input type="checkbox" id="oskill"> ⚡ 技能包蒸馏（视频）</label>
+    <label class="toggle" title="对公众号图文生成：一句话摘要 + 6~10条要点 + 标签，注入笔记开头（约需 1~3 分钟/条）"><input type="checkbox" id="oanalyze"> 🧠 要点解析（图文）</label>
+    <div class="mut" style="font-size:12px;margin-top:4px">🔀 <b>自动分流</b>：<code>mp.weixin.qq.com/s/…</code> → 文章管线；<code>weixin.qq.com/sph/…</code> → 视频管线（下载 + 转写 + 蒸馏标配）。逐条判断，可混贴。</div>`;
   else if(s.kind==='article') opts = `
     <label class="toggle"><input type="checkbox" id="ovault" checked> 写入 Obsidian 库 (Claw/08-文章笔记)</label>
     ${SRC==='twitter'?`<label class="toggle" title="推文常是长文的'指针'：自动跟进推文内的原文链接，抓取全文合并进笔记（约需 30~90 秒，需代理）"><input type="checkbox" id="ofollow" checked> 📎 跟进推文外链抓全文</label>`:''}
@@ -660,6 +666,7 @@ function setP(html){ $('#pstatus').innerHTML = html; if($('#s4sub')) $('#s4sub')
 async function runPipe(){
   const s = SOURCES[SRC];
   if(s.kind==='music') return runMusicPipe();
+  if(s.kind==='wechat') return runWechatPipe();
   if(s.kind==='video') return runVideoPipe();
   if(s.kind==='article') return runArticlePipe();
   return runWebPipe();
@@ -694,6 +701,107 @@ function startStagePoll(){
 function stopStagePoll(){
   if(_stageTimer){ clearInterval(_stageTimer); _stageTimer = null; }
   const el = $('#pstage'); if(el) el.innerHTML = '';
+}
+
+// --- 微信统一入口：逐条自动分流（图文→/api/article，视频号→/api/video），共用一套进度与产出面板
+function _isChannelsUrl(u){
+  return /weixin\.qq\.com\/sph\/|channels\.weixin\.qq\.com|finder-preview\/pages\/sph/i.test(u||'');
+}
+
+async function runWechatPipe(){
+  const s = SOURCES[SRC];
+  const urls = $('#purls').value.split('\n').map(x=>x.trim()).filter(x=>x && !x.startsWith('#'));
+  const files = $('#pfiles').files;
+  const total = urls.length + files.length;
+  if(!total){ setP('⚠ 请先在 ② 添加内容（微信链接或本地视频）'); return; }
+  const go = $('#prun'); go.disabled = true; go.textContent = '处理中…';
+  const o = _pipeOpts();
+  let results = []; const doneMsgs = [];
+  const t0 = Date.now(); let curT0 = t0;
+  _lastResults = []; _pCollapsed.clear(); renderResults([]);
+  setBar(2);
+  const timerId = setInterval(()=>{
+    const tt = document.getElementById('ptotal-t'), it = document.getElementById('pitem-t');
+    if(tt) tt.textContent = Math.round((Date.now()-t0)/1000) + ' 秒';
+    if(it) it.textContent = Math.round((Date.now()-curT0)/1000) + ' 秒';
+  }, 1000);
+  try{
+    startStagePoll();
+    for(let i=0;i<urls.length;i++){
+      const u = urls[i];
+      const isVideo = _isChannelsUrl(u);
+      const icon = isVideo ? '🎬' : '📰';
+      const route = isVideo ? '视频号 → 视频管线（下载→转写→蒸馏）' : '公众号 → 文章管线（正文→Markdown）';
+      go.textContent = `处理中 ${results.length+1}/${total}…`;
+      curT0 = Date.now();
+      setP(`<b>正在处理第 ${i+1}/${urls.length} 条</b> <span class="mut" style="font-size:12px">· ${route}</span> <span id="pstage" class="mut" style="font-size:12px"></span><br>
+        ⏱ 本条 <span id="pitem-t">0 秒</span> · 总用时 <span id="ptotal-t">0 秒</span><br>
+        <span style="font-size:11px">${esc(u.slice(0,70))}</span>${doneMsgs.length?('<br>'+doneMsgs.join('<br>')):''}`);
+      const itemT0 = Date.now();
+      try{
+        if(isVideo){
+          const r = await fetch('/api/video',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({urls:[u], write_vault:o.vault, bilingual:o.bilingual,
+              first_frame:o.firstFrame, skill:!!o.skill, ai_grab:false,
+              article_analyze:!!o.analyze, source_hint:s.srcName})});
+          let d={}; try{ d = await r.json(); }catch(e){ d = {error:'服务返回非 JSON（HTTP '+r.status+'）'}; }
+          if(!r.ok || (d.error && !(d.results||[]).length))
+            results.push({source_url:u, ok:false, error:d.error||('HTTP '+r.status), markdown:'', _icon:icon});
+          else results = results.concat((d.results||[]).map(x=>({...x,_icon:icon})));
+        }else{
+          const r = await fetch('/api/article',{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({url:u, platform:'wechat', write_vault:o.vault, analyze:o.analyze})});
+          let d={}; try{ d = await r.json(); }catch(e){ d = {error:'服务返回非 JSON（HTTP '+r.status+'）'}; }
+          if(!r.ok)
+            results.push({source_url:u, ok:false, error:d.error||('HTTP '+r.status), markdown:'', _icon:icon});
+          else{
+            results.push({source_url:u, ok:true, title:d.title, markdown:d.md, vault_path:d.vault_path, _icon:icon});
+            if(o.analyze && d.analyze && d.analyze.ok)
+              doneMsgs.unshift(`🧠 第 ${i+1} 条要点解析完成（${(d.analyze.points||[]).length} 条要点）`);
+            else if(o.analyze && d.analyze && !d.analyze.ok)
+              doneMsgs.unshift(`🧠 第 ${i+1} 条解析未产出：${esc((d.analyze.error||'').slice(0,50))}`);
+          }
+        }
+      }catch(err){
+        results.push({source_url:u, ok:false, error:'请求失败: '+err.message, markdown:'', _icon:icon});
+      }
+      const last = results[results.length-1] || {};
+      const secs = Math.round((Date.now()-itemT0)/1000);
+      doneMsgs.unshift(last.ok
+        ? `✅ 第 ${i+1} 条完成（${secs} 秒${last.distill_chunks>1?`，分 ${last.distill_chunks} 段蒸馏`:''}）：${esc((last.title||'').slice(0,30))}`
+        : `❌ 第 ${i+1} 条失败（${secs} 秒）：${esc(String(last.error||'').slice(0,60))}`);
+      setBar(results.length/total*100);
+      renderResults(results);
+      loadRecords();
+    }
+    for(let j=0;j<files.length;j++){
+      const f = files[j];
+      go.textContent = `处理中 ${results.length+1}/${total}…`;
+      curT0 = Date.now();
+      setP(`<b>正在上传本地视频 ${j+1}/${files.length}</b><br>
+        ⏱ 本条 <span id="pitem-t">0 秒</span> · 总用时 <span id="ptotal-t">0 秒</span><br>
+        <span style="font-size:11px">${esc(f.name)}</span>${doneMsgs.length?('<br>'+doneMsgs.join('<br>')):''}`);
+      const itemT0 = Date.now();
+      const fd = new FormData();
+      fd.append('file', f, f.name);
+      const r = await fetch('/api/video/upload?source_hint='+encodeURIComponent(s.srcName)+'&skill='+(o.skill?1:0),{method:'POST',body:fd});
+      let d={}; try{ d = await r.json(); }catch(e){ d = {error:'服务返回非 JSON（HTTP '+r.status+'）'}; }
+      if(!r.ok || (d.error && !(d.results||[]).length))
+        results.push({source_url:f.name, ok:false, error:d.error||('HTTP '+r.status), markdown:'', _icon:'🎬'});
+      else results = results.concat((d.results||[]).map(x=>({...x,_icon:'🎬'})));
+      const last = results[results.length-1] || {};
+      const secs = Math.round((Date.now()-itemT0)/1000);
+      doneMsgs.unshift(last.ok ? `✅ 文件「${esc(f.name.slice(0,20))}」完成（${secs} 秒）`
+                                : `❌ 文件「${esc(f.name.slice(0,20))}」失败（${secs} 秒）`);
+      setBar(results.length/total*100);
+      renderResults(results);
+      loadRecords();
+    }
+    setP('🎉 全部完成：成功 '+(results.filter(x=>x.ok).length)+'/'+results.length+' 条（总用时 '+Math.round((Date.now()-t0)/1000)+' 秒）<br>'+doneMsgs.join('<br>'));
+    $('#s4sub').textContent = '完成';
+    setBar(100);
+  }catch(e){ setP('✗ '+esc(e.message)); $('#s4sub').textContent = '出错'; }
+  finally{ clearInterval(timerId); stopStagePoll(); go.disabled = false; go.textContent = '▶ 运行流水线'; }
 }
 
 async function runVideoPipe(){

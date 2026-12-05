@@ -896,6 +896,8 @@ def detect_source_name(url):
         return "抖音视频/图文"
     if s == "bilibili":
         return "B站视频"
+    if s == "channels":
+        return "微信视频号"
     return ""
 
 

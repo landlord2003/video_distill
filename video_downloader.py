@@ -493,6 +493,17 @@ def download_direct(url: str, out_dir: str) -> str:
     return out
 
 
+def download_channels(url: str, out_dir: str) -> str:
+    """微信视频号分享链接 -> 本地 mp4（经 ltaoo/wx_channels_download 本地服务）。
+
+    - 解析（objectId）→ 建 wxchannels 下载任务 → 轮询到 files[].status=finished
+    - 纯本地调用，绕开系统代理；服务未起/视频号页面未开时抛 ChannelsError，
+      由上层转成记录级错误（不阻断同批其他链接）
+    """
+    import channels_ingest
+    return channels_ingest.download(url, str(out_dir))
+
+
 def download_bilibili(url: str, out_dir: str) -> str:
     """B站链接 -> 本地 mp4（yt-dlp 原生支持，国内站不走代理）。
 
@@ -588,6 +599,9 @@ def detect_source(url: str) -> str:
     u = (url or "").lower().strip()
     if not u:
         return "unknown"
+    # 微信视频号（分享链接/页面链接）→ ltaoo 本地服务；必须早于 direct 的 "video" 兜底判断
+    if "weixin.qq.com/sph/" in u or "channels.weixin.qq.com" in u or "finder-preview/pages/sph" in u:
+        return "channels"
     if "douyin.com" in u or "v.douyin" in u or "iesdouyin" in u:
         return "douyin"
     if "x.com/" in u or "twitter.com/" in u:
@@ -613,9 +627,12 @@ def download_one(url: str, out_dir: str):
             return download_youtube(url, out_dir), None
         if src == "bilibili":
             return download_bilibili(url, out_dir), None
+        if src == "channels":
+            return download_channels(url, out_dir), None
         if src == "direct":
             return download_direct(url, out_dir), None
-        return None, "无法识别来源（支持：抖音链接 / YouTube链接 / B站链接 / Twitter·X链接 / m3u8·mp4直链 / 本地文件）：" + url
+        return None, ("无法识别来源（支持：抖音 / YouTube / B站 / Twitter·X / 微信视频号"
+                      " / m3u8·mp4直链 / 本地文件）：" + url)
     except Exception as e:
         return None, f"{type(e).__name__}: {e}"
 

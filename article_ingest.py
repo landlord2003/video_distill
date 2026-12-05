@@ -19,7 +19,12 @@ def detect_platform(url: str):
     u = (url or "").lower().strip()
     if not u:
         return None
-    if "mp.weixin.qq.com" in u or "weixin.qq.com/s" in u:
+    # 公众号图文。注意：weixin.qq.com/sph/* 是**视频号**分享链接，不属于公众号，
+    # 必须排除——否则会被宽匹配吃掉，误走文章管线。
+    if "mp.weixin.qq.com" in u:
+        return "wechat"
+    if ("weixin.qq.com/s" in u and "/sph/" not in u
+            and "channels.weixin.qq.com" not in u):
         return "wechat"
     if "xiaohongshu.com" in u or "xhslink.com" in u:
         return "xhs"
