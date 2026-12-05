@@ -1545,6 +1545,7 @@ function renderBatchBar(){
   el.innerHTML = `<span style="font-weight:700;color:var(--acc)">已选 ${n} 条</span>
     <button class="btn" onclick="recSelAll()">全选当前列表</button>
     <button class="btn pri" onclick="batchClassify()">🏷 批量分类/来源</button>
+    <button class="btn pri" onclick="batchDeepRead()">📖 送 DeepRead 精读</button>
     <button class="btn del" onclick="batchDelete()">🗑 批量删除</button>
     <button class="btn" onclick="recSelClear()">清空选择</button>`;
 }
@@ -1659,6 +1660,48 @@ async function batchDelete(){
     alert(`批量删除完成：成功 ${ok} 条${fail?('，失败 '+fail+' 条'):''}`);
     loadRecords();
   });
+}
+// ---------- 📖 送 DeepRead 精读（勾选记录 → DeepRead 深加工） ----------
+const DR_MODES = {quick:'⚡ 快速要点',deep:'🔍 深度精读',map:'🗺️ 知识地图',
+  feynman:'🎓 大白话讲解',distill:'🧪 萃猫蒸馏',book:'📚 整书精读',
+  notes:'🗒️ 纪传+时间线',persona:'🎭 人物精读',sop7:'📅 七天陪读包'};
+async function batchDeepRead(){
+  const items = _selItems();
+  if(!items.length) return;
+  let h;
+  try{ h = await (await fetch('/api/deepread/health')).json(); }
+  catch(e){ alert('探测 DeepRead 失败：'+e.message); return; }
+  if(!h.ok){ alert(h.error||'DeepRead 服务未响应'); return; }
+  const modes = (h.modes||[]).filter(m=>DR_MODES[m]);
+  if(!modes.length) modes.push('deep');
+  const opts = modes.map((m,i)=>`<option value="${m}" ${m==='deep'?'selected':''}>${DR_MODES[m]}</option>`).join('');
+  showModal(`<h3>📖 送 DeepRead 精读（${items.length} 条）</h3>
+    <p class="hint" style="margin:8px 0">只送笔记的<strong>原文正文</strong>（视频=语音转写全文，文章=正文段），
+    摘要/要点等整理段不会送入。任务提交后在 DeepRead（${esc(h.url||'127.0.0.1:8790')}）的「🗂 历史报告」中查看。</p>
+    <div style="margin:12px 0"><label style="display:block;font-size:12px;color:var(--mut);margin-bottom:6px">精读方式</label>
+    <select id="dr-mode" style="width:100%;padding:8px;border-radius:8px;border:1px solid var(--br);background:var(--bg2);color:var(--fg);font-size:13px">${opts}</select>
+    <div class="hint" style="margin-top:6px">长视频/整书转写建议 📚 整书精读；一般内容用 🔍 深度精读；想一次拿 7 天阅读陪读包用 📅</div></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px">
+      <button class="btn" onclick="hideModal()">取消</button>
+      <button class="btn pri" id="dr-go">确认送出 ${items.length} 条</button>
+    </div>`);
+  $('#dr-go').onclick = async ()=>{
+    const mode = $('#dr-mode').value;
+    const btn = $('#dr-go'); btn.disabled = true; btn.textContent = '提交中…';
+    try{
+      const r = await fetch('/api/deepread/send',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({items, mode})});
+      const d = await r.json();
+      if(d.error){ alert('送出失败：'+d.error); hideModal(); return; }
+      const fails = (d.results||[]).filter(x=>!x.ok);
+      let msg = `✅ 已送出 ${d.sent}/${d.total} 条到 DeepRead（${DR_MODES[mode]||mode}）\n\n提交成功的任务在 DeepRead 的「🗂 历史报告」出现（精读完成后可查看）。`;
+      if(fails.length) msg += '\n\n以下 ' + fails.length + ' 条未送出：\n'
+        + fails.map(x=>`• ${(x.title||x.id).slice(0,30)}：${x.reason}`).join('\n');
+      alert(msg);
+      hideModal();
+    }catch(e){ alert('送出异常：'+e.message); hideModal(); }
+  };
 }
 // ---------- 分类两级（父::子）：category 值编码层级，单级值保持原样 ----------
 const CAT_SEP = '::';

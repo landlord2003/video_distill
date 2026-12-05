@@ -340,6 +340,106 @@ def _replace_summary_region(md, block):
             nxt = end = i
     return md[:idx] + block + "\n" + md[end:]
 
+# ---------- 📖 送 DeepRead 精读（工具箱功能卡⑤：初步整理材料 → DeepRead 深加工） ----------
+# 链路：记录中心勾选 → 本机 DeepRead(8790) 跑深读管线 → DeepRead 报告区/历史卡片查看。
+# 本地笔记只送「原文正文」：摘要/要点等整理段是初步加工品，混进去会被二次蒸馏污染。
+DEEPREAD_URL = os.environ.get("DEEPREAD_URL", "http://127.0.0.1:8790")
+_DR_MIN_CHARS = 50          # 与 DeepRead /api/read 的下限一致
+_DR_MAX_CHARS = 600000      # 超长保护（DeepRead book 模式实测可处理 50 万字级）
+
+
+def _dr_opener():
+    """直连 opener：Windows 注册表死代理会劫持 urllib，127.0.0.1 必须 ProxyHandler({})。"""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _deepread_health():
+    """探测 DeepRead 服务，在线返回 {ok, modes,...}，离线返回 None。"""
+    try:
+        with _dr_opener().open(DEEPREAD_URL + "/api/health", timeout=4) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+_DR_STRIP_HEADS = ("## 📌 要点解析", "## 摘要", "## 要点", "## 章节",
+                   "## 关键帧", "## 双语字幕", "## 🤖")
+
+
+def _dr_extract_body(md, rtype):
+    """vault 笔记 → 送精读的纯正文。
+
+    视频/音乐：优先抠「## 语音转写全文」（章节标题是定位锚，语义不变红线）；
+    文章/图文：剥 frontmatter、整理段（摘要/要点/章节/要点解析等）、图片行、
+    原文链接行——只留原文正文。"""
+    md = md or ""
+    if "## 语音转写全文" in md:
+        return _extract_transcript(md)
+    s = re.sub(r"\A---\n.*?\n---\n", "", md, flags=re.S)      # frontmatter
+    out, skip = [], False
+    for ln in s.splitlines():
+        if any(ln.startswith(h) for h in _DR_STRIP_HEADS):
+            skip = True
+            continue
+        if skip and (ln.strip() == "---"
+                     or (ln.startswith("#") and not any(
+                         ln.startswith(h) for h in _DR_STRIP_HEADS))):
+            skip = False
+        if not skip:
+            out.append(ln)
+    s = "\n".join(out)
+    s = re.sub(r"^!\[.*$", "", s, flags=re.M)                 # 图片行
+    s = re.sub(r"^> ?(原文|原文链接|来源链接)[:：].*$", "", s, flags=re.M)
+    s = re.sub(r"\[([^\]]{1,60}?)\]\(https?://[^)]+\)", r"\1", s)  # 链接压文本
+    s = re.sub(r"<[^>]+>", "", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def _dr_send_one(rtype, rid, mode):
+    """单条记录送 DeepRead。返回结果 dict（不抛异常，失败记 reason）。"""
+    table = {"video": "videos", "voa": "videos", "article": "articles",
+             "dymusic": "articles"}.get(rtype)
+    if not table:
+        return {"id": rid, "type": rtype, "ok": False, "reason": "不支持的记录类型"}
+    try:
+        with db() as c:
+            row = c.execute(f"SELECT title, vault_path FROM {table} WHERE id=?",
+                            (rid,)).fetchone()
+        if not row:
+            return {"id": rid, "type": rtype, "ok": False, "reason": "记录不存在"}
+        title, vpath = row[0] or "", row[1] or ""
+        if not vpath or not os.path.isfile(vpath):
+            # 兜底：采集侧落地文件 CRAWLS_DIR/article_<id>.md
+            alt = os.path.join(CRAWLS_DIR, f"article_{rid}.md")
+            if os.path.isfile(alt):
+                vpath = alt
+            else:
+                return {"id": rid, "type": rtype, "title": title,
+                        "ok": False, "reason": "vault 文件不存在"}
+        with io.open(vpath, "r", encoding="utf-8") as f:
+            body = _dr_extract_body(f.read(), rtype)
+        if len(body) < _DR_MIN_CHARS:
+            return {"id": rid, "type": rtype, "title": title,
+                    "ok": False, "reason": f"正文过短（{len(body)} 字 < {_DR_MIN_CHARS}）"}
+        body = body[:_DR_MAX_CHARS]
+        data = json.dumps({"mode": mode, "title": title, "text": body,
+                           "critique": False, "story": True}).encode("utf-8")
+        req = urllib.request.Request(
+            DEEPREAD_URL + "/api/read", data=data,
+            headers={"Content-Type": "application/json"})
+        with _dr_opener().open(req, timeout=30) as r:
+            resp = json.loads(r.read().decode("utf-8"))
+        if resp.get("error"):
+            return {"id": rid, "type": rtype, "title": title,
+                    "ok": False, "reason": resp["error"][:120]}
+        return {"id": rid, "type": rtype, "title": title, "ok": True,
+                "job": resp.get("id"), "chars": len(body), "mode": mode}
+    except Exception as e:
+        return {"id": rid, "type": rtype,
+                "ok": False, "reason": f"{type(e).__name__}: {e}"[:120]}
+
+
 def _upgrade_candidates():
     """扫描 videos 表：已入库、有 vault 文件，且至少缺「蒸馏升级」或「抖音AI解析」之一。"""
     out = []
@@ -2054,6 +2154,16 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/ui/modal":
             self._send(200, _ui_modal_state)
             return
+        if p == "/api/deepread/health":
+            h = _deepread_health()
+            if h:
+                self._send(200, {"ok": True, "url": DEEPREAD_URL,
+                                 "modes": h.get("modes") or [],
+                                 "version": h.get("version", "")})
+            else:
+                self._send(200, {"ok": False,
+                                 "error": "DeepRead 服务未响应（默认 127.0.0.1:8790，先启动 deepread 的 server.py）"})
+            return
         if p == "/api/video/health":
             # 工具可用性自诊断：确认当前进程加载的是新代码、依赖齐全
             health = {"python": sys.executable, "tools": {}}
@@ -2601,6 +2711,42 @@ class Handler(BaseHTTPRequestHandler):
                                   current="", results=[])
             threading.Thread(target=_upgrade_worker, args=(jobs,), daemon=True).start()
             self._send(200, {"ok": True, "total": len(jobs)})
+            return
+        if self.path == "/api/deepread/send":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                data = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+            except Exception:
+                self._send(400, {"error": "请求体解析失败"})
+                return
+            mode = str(data.get("mode") or "deep")
+            items = data.get("items") or []
+            if not items:
+                self._send(400, {"error": "没有勾选任何记录"})
+                return
+            if not _deepread_health():
+                self._send(503, {"error": "DeepRead 服务未响应（默认 127.0.0.1:8790），请先启动后重试"})
+                return
+            # 白名单：只接受库里真实存在 vault 的记录 id
+            jobs = []
+            with db() as c:
+                for it in items:
+                    t, rid = str(it.get("type") or ""), str(it.get("id") or "")
+                    table = {"video": "videos", "voa": "videos",
+                             "article": "articles", "dymusic": "articles"}.get(t)
+                    if not table or not rid:
+                        continue
+                    row = c.execute(f"SELECT vault_path FROM {table} WHERE id=?",
+                                    (rid,)).fetchone()
+                    if row is not None:
+                        jobs.append((t, rid))
+            if not jobs:
+                self._send(400, {"error": "没有有效的记录 id"})
+                return
+            results = [_dr_send_one(t, rid, mode) for t, rid in jobs]  # 串行提交
+            okn = sum(1 for r in results if r.get("ok"))
+            self._send(200, {"ok": True, "mode": mode, "sent": okn,
+                             "total": len(results), "results": results})
             return
         if self.path == "/api/open/location":
             # 📂 在资源管理器中打开记录所在文件夹并选中文件
