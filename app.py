@@ -1466,23 +1466,26 @@ def do_article_ingest(url, write_vault=True, platform="", analyze=False,
                         "batch": batch, "ocr": ""}
         except ImportError:
             pass
+    # 图片统一落在 <vault 根>/images/<platform>/，笔记内写 images/<platform>/xxx。
+    # 基准必须是 vault 根（Obsidian 按它解析），不是 ART_VAULT（08-文章笔记 子目录）。
+    _vault_root = (ART_VAULT if os.path.isdir(os.path.join(ART_VAULT, ".obsidian"))
+                   else os.path.dirname(ART_VAULT))
     img_dir = None
     if write_vault and plat in ("xhs", "twitter", "wechat", "voa", "zhihu"):
-        # 图片本地化目录：<vault>/images/<platform>/（CDN 外链带时效 token/防盗链，会失效）
-        img_dir = os.path.join(ART_VAULT, "images", plat)
+        img_dir = os.path.join(_vault_root, "images", plat)
     vp.set_progress("抓取中", f"{plat or '网页'} 页面渲染与正文提取…", url)
     out = ai.ingest(url, img_dir=img_dir if img_dir else None, meta=meta)
     # 公众号 md 里的远程图不落地（wechat_fetch 不支持 img_dir），入库前统一本地化
     if write_vault and plat == "wechat" and out.get("md"):
         vp.set_progress("图片本地化", "公众号远程图转存知识库…", url)
         out["md"], _n_img = _localize_md_images(
-            out["md"], img_dir, ART_VAULT)
+            out["md"], img_dir, _vault_root)
     # 全平台 OCR 兜底：正文纯文字过短且图已本地化（如 Twitter 纯图推文、
     # 公众号纯图文章、小红书图片型笔记）→ 本地 qwen3-vl 补文字，任何源通用
     ocr_info = ""
     if write_vault and out.get("md") and img_dir:
         vp.set_progress("OCR 兜底", "检测短正文/纯图笔记，必要时 qwen3-vl 识别", url)
-        out["md"], ocr_info = _maybe_ocr_images(out["md"], ART_VAULT)
+        out["md"], ocr_info = _maybe_ocr_images(out["md"], _vault_root)
     follow_info = ""
     if follow and out.get("platform") == "twitter":
         if (out.get("tweet") or {}).get("article", {}).get("blocks"):
