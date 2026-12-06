@@ -591,7 +591,18 @@ def download_twitter(url: str, out_dir: str) -> str:
         "--no-warnings", "--socket-timeout", "30",
         "-o", tmpl,
     ] + extra + [url]
-    _run_ytdlp(cmd)
+    try:
+        _run_ytdlp(cmd)
+    except RuntimeError as e:
+        msg = str(e)
+        # 图片/纯文字推文没有视频流，yt-dlp 会甩英文「No video could be found」。
+        # 这类链接该走文章管线（正文 + 图片本地化），不该在视频源里报下载失败。
+        if "no video could be found" in msg.lower() or "no video formats found" in msg.lower():
+            raise RuntimeError(
+                "这条 X 推文没有视频，只有正文/图片。请改用「🐦 Twitter / X」源采集"
+                "（会抓正文并把图片本地化到知识库）；若图片是分页教程，抓完可用 DeepRead 精读。"
+            ) from None
+        raise
     return _pick(out_dir, None)
 
 

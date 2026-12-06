@@ -473,7 +473,7 @@ const SOURCES = {
     account:{label:'Twitter 主页链接或 @handle', ph:'x.com/elonmusk 或 @elonmusk',
              api:'/api/twitter/profile', idKey:'tweets', nickKey:'handle', slow:'免 cookie 通道采集清单并补全文本，约需 10~30 秒'}},
   twitter_video: {icon:'🎥', name:'Twitter / X 视频', kind:'video', kindName:'视频流水线', srcName:'Twitter视频',
-    hint:'<b>走完整视频流水线</b>：yt-dlp 经代理下载 mp4 → 抽帧 → 转写 → 蒸馏入库（Claw/07-视频号整理）。需代理（项目 proxy.txt 已配置）；需登录可见的视频可放 twitter_cookie.txt。长视频转写较慢，也可先把 mp4 下到本地走 📁 本地文件。',
+    hint:'<b>走完整视频流水线</b>：yt-dlp 经代理下载 mp4 → 抽帧 → 转写 → 蒸馏入库（Claw/07-视频号整理）。需代理（项目 proxy.txt 已配置）；需登录可见的视频可放 twitter_cookie.txt。长视频转写较慢，也可先把 mp4 下到本地走 📁 本地文件。<br>⚠ <b>只放带视频的推文</b>。图片/纯文字推文（如教程截图、资料页）这里会报「没有视频」，请改选「🐦 Twitter / X」源——那边会抓正文并把图片本地化。',
     ph:'粘贴 X 视频推文链接，每行一个\n例：https://x.com/elonmusk/status/1234\nhttps://x.com/elonmusk/status/1234/video/1',
     files:true},
   wechat: {icon:'💚', name:'微信（公众号 / 视频号）', kind:'wechat', kindName:'微信 · 自动分流', srcName:'微信',
