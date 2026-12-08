@@ -602,6 +602,19 @@ def download_twitter(url: str, out_dir: str) -> str:
                 "这条 X 推文没有视频，只有正文/图片。请改用「🐦 Twitter / X」源采集"
                 "（会抓正文并把图片本地化到知识库）；若图片是分页教程，抓完可用 DeepRead 精读。"
             ) from None
+        # X 长文（Article）：x.com/<user>/status/<id> 的推文正文只是 x.com/i/article/<id>
+        # 的指针，yt-dlp 跟过去会被重定向到登录引导页
+        # （x.com/i/jf/onboarding/web?redirect_after_login=%2Fi%2Farticle%2F…&mode=login），
+        # 于是报 "Unsupported URL: https://x.com/i/jf/onboarding/web?…" 一串英文。
+        # 这类链接必须走文章源：全文在 article.content.blocks（draft-js）里。
+        _m = msg.lower()
+        if "unsupported url" in _m and ("i/article" in _m or "onboarding/web" in _m
+                                       or "mode=login" in _m):
+            raise RuntimeError(
+                "这条是 X 长文（Article），不是视频，yt-dlp 会把它重定向到登录页并报 "
+                "Unsupported URL。请改用「🐦 Twitter / X」源采集"
+                "（会抓全文并把封面图本地化到知识库）。"
+            ) from None
         raise
     return _pick(out_dir, None)
 
