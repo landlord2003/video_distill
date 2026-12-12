@@ -1597,7 +1597,9 @@ def do_article_ingest(url, write_vault=True, platform="", analyze=False,
         out["md"], ocr_info = _maybe_ocr_images(out["md"], _vault_root)
     follow_info = ""
     if follow and out.get("platform") == "twitter":
-        if (out.get("tweet") or {}).get("article", {}).get("blocks"):
+        # article 键在长文判定里是显式 None（_norm_article 对普通推文返回 None），
+        # .get("article", {}) 的默认值此时不生效，会拿 None 再 .get("blocks") 而崩。
+        if ((out.get("tweet") or {}).get("article") or {}).get("blocks"):
             follow_info = "X 原生长文（Article），全文已随推文抓取"
         else:
             link = _tweet_follow_link(out.get("tweet"))

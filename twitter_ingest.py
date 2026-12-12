@@ -195,7 +195,8 @@ def _norm_fxtwitter(d):
     # 长文 Article 推文的 text 更是只有一个 t.co 指针，全文在 article.content.blocks。
     text = (t.get("text") or "").strip() \
         or ((t.get("raw_text") or {}).get("text") or "").strip()
-    if not text and not (t.get("article") or {}).get("content", {}).get("blocks"):
+    # content 为显式 None 时 .get("content", {}) 的默认值不生效，必须 or {}
+    if not text and not ((t.get("article") or {}).get("content") or {}).get("blocks"):
         return None
     author = t.get("author") or {}
     media = (t.get("media") or {})
